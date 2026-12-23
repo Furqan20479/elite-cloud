@@ -21,7 +21,8 @@ Sub Import_All_Bookers_STT()
 
     Dim hasBooking As Boolean
     Dim qty As Variant
-    Dim amount As Variant
+    Dim amount23 As Variant
+    Dim amount24 As Variant
 
     Dim imported As Long
     Dim skipped As Long
@@ -33,7 +34,7 @@ Sub Import_All_Bookers_STT()
     Set targetWB = ThisWorkbook
     Set targetWS = ActiveSheet
 
-    ' Select date folder
+    ' Select folder
     With Application.FileDialog(msoFileDialogFolderPicker)
 
         .Title = "Select Date Folder Containing Booker Files"
@@ -59,8 +60,10 @@ Sub Import_All_Bookers_STT()
     If VarType(startRow) = vbBoolean Then Exit Sub
 
     If startRow < 1 Or startRow <> Fix(startRow) Then
+
         MsgBox "Please enter a valid starting row.", vbExclamation
         Exit Sub
+
     End If
 
     destRow = CLng(startRow)
@@ -68,21 +71,26 @@ Sub Import_All_Bookers_STT()
     ' Confirmation
     If MsgBox( _
         "Selected folder:" & vbCrLf & folderPath & vbCrLf & vbCrLf & _
-        "M = Booker Name" & vbCrLf & _
-        "P = Shop Name" & vbCrLf & _
-        "Q = Address" & vbCrLf & _
-        "R = H23 Amount x 4" & vbCrLf & _
-        "S:X = Quantities H16:H21" & vbCrLf & _
+        "I = Shop Name (A6)" & vbCrLf & _
+        "J = Booker Name (Summary!H2)" & vbCrLf & _
+        "K = Address (A8)" & vbCrLf & _
+        "L = H23" & vbCrLf & _
+        "M = H24" & vbCrLf & _
+        "N = H16" & vbCrLf & _
+        "O = H17" & vbCrLf & _
+        "P = H18" & vbCrLf & _
+        "R = H19" & vbCrLf & _
+        "S = H20" & vbCrLf & _
+        "T = H21" & vbCrLf & vbCrLf & _
         "H22 = Ignored" & vbCrLf & _
+        "H23 = Direct Value (No x4)" & vbCrLf & vbCrLf & _
         "Starting row: " & destRow & vbCrLf & vbCrLf & _
-        "Existing data in M, P:R and S:X may be overwritten." & _
+        "Existing data in I:P and R:T may be overwritten." & _
         vbCrLf & vbCrLf & "Continue?", _
-        vbYesNo + vbQuestion, "Confirm STT Import") <> vbYes Then
+        vbYesNo + vbQuestion, _
+        "Confirm STT Import") <> vbYes Then Exit Sub
 
-        Exit Sub
-
-    End If
-
+    ' Save Excel settings
     oldCalc = Application.Calculation
 
     On Error GoTo ImportError
@@ -91,7 +99,7 @@ Sub Import_All_Bookers_STT()
     Application.EnableEvents = False
     Application.Calculation = xlCalculationManual
 
-    ' Scan Excel files
+    ' Start importing files
     fileName = Dir(folderPath & "*.xls*")
 
     Do While fileName <> ""
@@ -107,7 +115,7 @@ Sub Import_All_Bookers_STT()
                     UpdateLinks:=0, _
                     AddToMru:=False)
 
-                ' Booker name from Summary H2
+                ' Find Summary sheet
                 Set summaryWS = Nothing
 
                 On Error Resume Next
@@ -115,15 +123,20 @@ Sub Import_All_Bookers_STT()
                 On Error GoTo ImportError
 
                 If summaryWS Is Nothing Then
+
                     Err.Raise vbObjectError + 101, , _
                         "Summary sheet not found: " & fileName
+
                 End If
 
+                ' Booker name
                 bookerName = Trim(CStr(summaryWS.Range("H2").Value))
 
                 If bookerName = "" Then
+
                     Err.Raise vbObjectError + 102, , _
                         "Booker name is blank in Summary!H2: " & fileName
+
                 End If
 
                 ' Check sheets 1 to 30
@@ -137,12 +150,14 @@ Sub Import_All_Bookers_STT()
 
                     If Not sourceWS Is Nothing Then
 
-                        ' Read H16:H21
                         qty = sourceWS.Range("H16:H21").Value2
+
+                        amount23 = sourceWS.Range("H23").Value2
+                        amount24 = sourceWS.Range("H24").Value2
 
                         hasBooking = False
 
-                        ' Check H16:H21
+                        ' Check H16 to H21
                         For i = 1 To 6
 
                             If Not IsError(qty(i, 1)) Then
@@ -150,8 +165,10 @@ Sub Import_All_Bookers_STT()
                                 If IsNumeric(qty(i, 1)) Then
 
                                     If CDbl(qty(i, 1)) > 0 Then
+
                                         hasBooking = True
                                         Exit For
+
                                     End If
 
                                 End If
@@ -160,14 +177,25 @@ Sub Import_All_Bookers_STT()
 
                         Next i
 
-                        ' Check H23 (H22 ignored)
-                        amount = sourceWS.Range("H23").Value2
+                        ' Check H23
+                        If Not IsError(amount23) Then
 
-                        If Not IsError(amount) Then
+                            If IsNumeric(amount23) Then
 
-                            If IsNumeric(amount) Then
+                                If CDbl(amount23) > 0 Then
+                                    hasBooking = True
+                                End If
 
-                                If CDbl(amount) > 0 Then
+                            End If
+
+                        End If
+
+                        ' Check H24
+                        If Not IsError(amount24) Then
+
+                            If IsNumeric(amount24) Then
+
+                                If CDbl(amount24) > 0 Then
                                     hasBooking = True
                                 End If
 
@@ -178,43 +206,34 @@ Sub Import_All_Bookers_STT()
                         If hasBooking Then
 
                             If destRow > targetWS.Rows.Count Then
+
                                 Err.Raise vbObjectError + 103, , _
                                     "No more destination rows available."
+
                             End If
 
-                            ' Booker Name -> M
-                            targetWS.Cells(destRow, "M").Value = _
-                                bookerName
-
-                            ' Shop Name A6 -> P
-                            targetWS.Cells(destRow, "P").Value = _
+                            ' Basic information
+                            targetWS.Cells(destRow, "I").Value = _
                                 sourceWS.Range("A6").Value
 
-                            ' Address A8 -> Q
-                            targetWS.Cells(destRow, "Q").Value = _
+                            targetWS.Cells(destRow, "J").Value = _
+                                bookerName
+
+                            targetWS.Cells(destRow, "K").Value = _
                                 sourceWS.Range("A8").Value
 
-                            ' Amount H23 x 4 -> R
-                            If Not IsError(amount) And _
-                               Len(Trim(CStr(amount))) > 0 And _
-                               IsNumeric(amount) Then
+                            ' H23 and H24 direct values
+                            targetWS.Cells(destRow, "L").Value = amount23
+                            targetWS.Cells(destRow, "M").Value = amount24
 
-                                targetWS.Cells(destRow, "R").Value = _
-                                    CDbl(amount) * 4
+                            ' Quantity mapping
+                            targetWS.Cells(destRow, "N").Value = qty(1, 1)
+                            targetWS.Cells(destRow, "O").Value = qty(2, 1)
+                            targetWS.Cells(destRow, "P").Value = qty(3, 1)
 
-                            Else
-
-                                targetWS.Cells(destRow, "R").Value = 0
-
-                            End If
-
-                            ' Quantities H16:H21 -> S:X
-                            For i = 1 To 6
-
-                                targetWS.Cells(destRow, 18 + i).Value = _
-                                    qty(i, 1)
-
-                            Next i
+                            targetWS.Cells(destRow, "R").Value = qty(4, 1)
+                            targetWS.Cells(destRow, "S").Value = qty(5, 1)
+                            targetWS.Cells(destRow, "T").Value = qty(6, 1)
 
                             destRow = destRow + 1
                             imported = imported + 1
@@ -241,6 +260,7 @@ Sub Import_All_Bookers_STT()
     Loop
 
     importCompleted = True
+
     GoTo CleanUp
 
 ImportError:
